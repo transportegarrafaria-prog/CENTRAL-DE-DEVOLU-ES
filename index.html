@@ -1,0 +1,596 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Central de Devoluções · GRF Distribuição</title>
+<link rel="icon" href="assets/logo-grf.png">
+<script src="assets/d3.min.js"></script>
+<script>
+// Substitui o "dash" do painel do Claude: busca os dados na função do Supabase e redesenha a página.
+window.dash = (function () {
+  const FUNCAO = 'https://ledewcfntjvzzkwlsrcx.supabase.co/functions/v1/central-dados';
+  const url = new URL(location.href);
+  let chave = url.searchParams.get('k') || '';
+  try { if (chave) localStorage.setItem('central_k', chave); else chave = localStorage.getItem('central_k') || ''; } catch (e) {}
+  const brutos = {}, calcs = {}, draws = {}, onDatas = [];
+  let estado = 'loading', erro = '', params = {mes: ''}, cache = {};
+  try { const p = JSON.parse(decodeURIComponent((location.hash || '#').slice(1)) || '{}'); if (p && typeof p === 'object') params = Object.assign(params, p); } catch (e) {}
+
+  function data(id) {
+    if (estado !== 'ok') return {status: estado, data: null, error: erro};
+    if (id in cache) return cache[id];
+    let r;
+    if (id in brutos) r = {status: 'ok', data: brutos[id]};
+    else if (calcs[id]) {
+      const ins = calcs[id].inputs.map(data);
+      const falha = ins.find((s) => s.status !== 'ok');
+      if (falha) r = falha;
+      else { try { r = {status: 'ok', data: calcs[id].fn(...ins.map((s) => s.data))}; } catch (e) { console.error(id, e); r = {status: 'error', error: String(e)}; } }
+    } else r = {status: 'error', error: 'sem dados: ' + id};
+    return (cache[id] = r);
+  }
+  function render() {
+    cache = {};
+    onDatas.forEach((f) => { try { f(); } catch (e) { console.error(e); } });
+    Object.entries(draws).forEach(([nome, fns]) => document.querySelectorAll('[data-draw="' + nome + '"]').forEach((el) => fns.forEach((f) => { try { f(el); } catch (e) { console.error(nome, e); } })));
+  }
+  async function carregar() {
+    const aviso = document.getElementById('aviso');
+    if (!chave) { estado = 'error'; erro = 'Link sem chave de acesso.'; aviso.textContent = 'Este link está incompleto. Peça o link completo da central.'; aviso.hidden = false; render(); return; }
+    try {
+      const r = await fetch(FUNCAO + '?k=' + encodeURIComponent(chave), {cache: 'no-store'});
+      if (r.status === 401) throw new Error('Chave inválida. Peça o link atualizado da central.');
+      if (!r.ok) throw new Error('Não foi possível carregar os dados (HTTP ' + r.status + ').');
+      const j = await r.json();
+      Object.assign(brutos, j.datasets);
+      estado = 'ok';
+      const fmt = (s) => s ? s.slice(8, 10) + '/' + s.slice(5, 7) + '/' + s.slice(0, 4) + ' às ' + s.slice(11, 16) : '—';
+      document.getElementById('atualizado').textContent = 'Dados do Sankhya importados em ' + fmt(j.ultima_importacao);
+    } catch (e) { estado = 'error'; erro = e.message; aviso.textContent = e.message; aviso.hidden = false; }
+    render();
+  }
+  window.addEventListener('DOMContentLoaded', () => { render(); carregar(); });
+  return {
+    loader() {},
+    calc(id, def) { calcs[id] = def; },
+    draw(nome, fn) { (draws[nome] = draws[nome] || []).push(fn); },
+    onData(fn) { onDatas.push(fn); },
+    data,
+    params: () => params,
+    setParams(p) {
+      params = Object.assign({}, params, p);
+      const limpo = Object.fromEntries(Object.entries(params).filter(([, v]) => v));
+      history.replaceState(null, '', Object.keys(limpo).length ? '#' + encodeURIComponent(JSON.stringify(limpo)) : location.pathname + location.search);
+      render();
+    }
+  };
+})();
+</script>
+</head>
+<body>
+<style>
+:root {
+  --font-anthropic-sans: "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;
+  --font-anthropic-serif: Georgia, "Times New Roman", serif;
+  --color-fg: #1f1e1d; --color-fg-muted: #6b6966; --color-panel: #ffffff; --color-bg: #f4f5f3;
+  --color-border-line: #e2e2df; --color-warn: #d98a00; --color-bad: #c62828;
+  --cds-gap-xs: 4px; --cds-gap-sm: 8px; --cds-gap-md: 14px; --cds-gap-lg: 18px; --cds-gap-xl: 24px;
+  --cds-pad-md: 12px; --cds-pad-lg: 16px; --cds-pad-xl: 24px; --cds-radius: 8px;
+  --cds-font-size-caption: 0.8125rem; --cds-font-size-body: 0.9375rem; --cds-font-size-heading: 1.0625rem; --cds-font-size-title: 1.75rem;
+  --cds-font-weight-medium: 600;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--color-bg); }
+.dv { max-width: 1280px; margin: 0 auto; padding: 16px; }
+.dv-status { margin: -12px 0 0; color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); text-align: right; }
+.dv-aviso { margin: 0; padding: 12px 16px; border-radius: var(--cds-radius); background: #fdecea; color: var(--color-bad); font-weight: 600; }
+.dv-filter select { padding: 6px 8px; border-radius: 6px; border: 0; font: inherit; font-size: var(--cds-font-size-body); }
+[hidden] { display: none !important; }
+[data-draw="tb-semana"] td:first-child { white-space: nowrap; }
+@media (max-width: 600px) { .dv { padding: 8px; } .dv-head { padding: 14px; } .dv-logo img { height: 36px; } .dv-title { font-size: 1.4rem; } }
+.dv { display: flex; flex-direction: column; gap: var(--cds-gap-xl); font-family: var(--font-anthropic-sans); color: var(--color-fg); --grf-green: #04CA03; --grf-green-dark: #029C02; --grf-gray: #4B4948; }
+.dv-head { display: flex; flex-wrap: wrap; gap: var(--cds-gap-md); align-items: center; justify-content: space-between; background: var(--grf-gray); border-radius: var(--cds-radius); padding: var(--cds-pad-lg) var(--cds-pad-xl); border-bottom: 5px solid var(--grf-green); }
+.dv-brand { display: flex; align-items: center; gap: var(--cds-gap-lg); flex-wrap: wrap; min-width: 0; }
+.dv-logo { background: #fff; border-radius: var(--cds-radius); padding: 8px 12px; display: flex; }
+.dv-logo img { height: 48px; width: auto; display: block; }
+.dv-title { font-family: var(--font-anthropic-serif); font-weight: 400; font-size: var(--cds-font-size-title); margin: 0; color: #fff; }
+.dv-sub { color: rgba(255, 255, 255, 0.78); font-size: var(--cds-font-size-body); margin: var(--cds-gap-xs) 0 0; }
+.dv-filter { display: flex; flex-direction: column; gap: 4px; font-size: var(--cds-font-size-caption); color: rgba(255, 255, 255, 0.85); }
+.dv-take { font-size: var(--cds-font-size-heading); line-height: 1.4; margin: 0; max-width: 60em; border-left: 4px solid var(--grf-green); padding-left: var(--cds-pad-md); }
+.dv-num { font-weight: var(--cds-font-weight-medium); font-variant-numeric: tabular-nums; color: var(--grf-green-dark); }
+.dv-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr)); gap: var(--cds-gap-md); }
+.dv-card { background: var(--color-panel); border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); padding: var(--cds-pad-lg); min-width: 0; }
+.dv-tiles .dv-card { border-top: 4px solid var(--grf-green); }
+.dv-tiles .dv-card.dv-alert { border-top-color: var(--color-warn); }
+.dv-tile-label { color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); margin: 0; }
+.dv-tile-value { font-family: var(--font-anthropic-serif); font-weight: 400; font-size: clamp(1.15rem, 1.9vw, var(--cds-font-size-title)); font-variant-numeric: tabular-nums; margin: var(--cds-gap-xs) 0; white-space: nowrap; }
+.dv-tile-note { color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); margin: 0; font-variant-numeric: tabular-nums; }
+.dv-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); gap: var(--cds-gap-md); }
+.dv-h { font-size: var(--cds-font-size-heading); font-weight: var(--cds-font-weight-medium); margin: 0 0 var(--cds-gap-xs); display: flex; align-items: center; gap: 8px; }
+.dv-h::before { content: ""; width: 4px; height: 1.1em; background: var(--grf-green); border-radius: 2px; flex: none; }
+.dv-note { color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); margin: 0 0 var(--cds-gap-md); }
+.dv-bars { display: flex; flex-direction: column; gap: 6px; min-height: 120px; }
+.dv-bar { display: grid; grid-template-columns: minmax(90px, 38%) 1fr auto; gap: var(--cds-gap-sm); align-items: center; font-size: var(--cds-font-size-caption); }
+.dv-bar-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dv-bar-track { height: 14px; }
+.dv-bar-fill { height: 100%; border-radius: 2px; background: var(--grf-green); }
+.dv-bar-val { font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; }
+.dv-bar-val span { color: var(--color-fg-muted); }
+.dv-tablewrap { overflow-x: auto; min-height: 60px; }
+.dv-tablewrap.dv-tall { max-height: 420px; overflow-y: auto; }
+.dv-table { width: 100%; border-collapse: collapse; font-size: var(--cds-font-size-caption); font-variant-numeric: tabular-nums; }
+.dv-table th { text-align: left; color: var(--color-fg-muted); font-weight: var(--cds-font-weight-medium); padding: 6px 8px; border-bottom: 1px solid var(--color-border-line); white-space: nowrap; background: color-mix(in srgb, var(--grf-green) 10%, transparent); }
+.dv-table td { padding: 6px 8px; border-bottom: 1px solid var(--color-border-line); }
+.dv-table .n { text-align: right; white-space: nowrap; }
+.dv-bad { color: var(--color-bad); font-weight: var(--cds-font-weight-medium); }
+.dv-err { color: var(--color-bad); font-size: var(--cds-font-size-caption); }
+.dv-late { border-left: 4px solid var(--color-warn); }
+.dv-busca { display: flex; flex-wrap: wrap; gap: var(--cds-gap-sm); margin-bottom: var(--cds-gap-md); align-items: flex-end; }
+.dv-busca label { display: flex; flex-direction: column; gap: 4px; font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
+.dv-busca input, .dv-busca select { min-width: 180px; padding: 6px 8px; border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); background: var(--color-panel); color: var(--color-fg); font: inherit; font-size: var(--cds-font-size-body); }
+.dv-busca button { padding: 6px 12px; border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); background: transparent; color: var(--color-fg); cursor: pointer; font: inherit; }
+.dv-cont { color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); margin: 0 0 var(--cds-gap-sm); }
+.dv-foot summary { cursor: pointer; color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); }
+.dv-foot ul { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
+</style>
+
+<div class="dv">
+  <header class="dv-head" id="topo">
+    <div class="dv-brand">
+      <div class="dv-logo"><img src="assets/logo-grf.png" alt="GRF Distribuição"></div>
+      <div>
+        <h1 class="dv-title">Central de Devoluções</h1>
+        <p class="dv-sub">Controle e gestão das devoluções, da ocorrência à NFD</p>
+      </div>
+    </div>
+    <label class="dv-filter" id="filtro">
+      <span>Mês</span>
+      <select class="dash-select" id="filtro-mes" data-draw="sel-mes" data-source="por_mes" aria-label="Mês"></select>
+    </label>
+  </header>
+
+  <p class="dv-status"><span id="atualizado">Carregando dados…</span></p>
+  <p class="dv-aviso" id="aviso" hidden></p>
+
+  <p class="dv-take" id="resumo">Em <span class="dv-num" data-draw="t-periodo">—</span> foram <span class="dv-num" data-draw="t-nfds" data-source="kpis" data-field="nfds" data-row="0">—</span> NFDs, somando <span class="dv-num" data-draw="t-valor" data-source="kpis" data-field="valor_devolvido" data-row="0">—</span><span class="dv-com-fat">, o que dá <span class="dv-num" data-draw="t-taxa" data-source="kpis" data-field="taxa_valor" data-row="0">—</span> do valor faturado (meta do KPI: até 1,20%)</span>. <span class="dv-num" data-draw="t-aposn" data-source="kpis" data-field="apos_fechamento" data-row="0">—</span> NFDs, somando <span class="dv-num" data-draw="t-aposvalor" data-source="kpis" data-field="valor_apos_fechamento" data-row="0">—</span>, entraram no Sankhya depois do fechamento do mês.</p>
+
+  <section class="dv-tiles" id="indicadores">
+    <div class="dv-card" id="card-faturado" data-embeddable>
+      <p class="dv-tile-label">Valor faturado</p>
+      <p class="dv-tile-value" data-draw="k-fat" data-source="kpis" data-field="valor_faturado" data-row="0">—</p>
+      <p class="dv-tile-note">Notas de venda do Sankhya (<span data-draw="k-notasfat" data-source="kpis" data-field="notas_faturadas" data-row="0">—</span> notas)</p>
+    </div>
+    <div class="dv-card" id="card-valor" data-embeddable>
+      <p class="dv-tile-label">Valor devolvido (NFDs)</p>
+      <p class="dv-tile-value" data-draw="k-valor" data-source="kpis" data-field="valor_devolvido" data-row="0">—</p>
+      <p class="dv-tile-note"><span data-draw="k-taxa" data-source="kpis" data-field="taxa_valor" data-row="0">—</span> do faturado · meta até 1,20%</p>
+    </div>
+    <div class="dv-card" id="card-nfds" data-embeddable>
+      <p class="dv-tile-label">NFDs emitidas</p>
+      <p class="dv-tile-value" data-draw="k-nfds" data-source="kpis" data-field="nfds" data-row="0">—</p>
+      <p class="dv-tile-note"><span data-draw="k-terc" data-source="kpis" data-field="nfds_terceiro" data-row="0">—</span> emitidas pelo cliente (terceiro)</p>
+    </div>
+    <div class="dv-card dv-alert" id="card-apos" data-embeddable>
+      <p class="dv-tile-label">Entradas após o fechamento</p>
+      <p class="dv-tile-value" data-draw="k-apos" data-source="kpis" data-field="apos_fechamento" data-row="0">—</p>
+      <p class="dv-tile-note">NFDs somando <span data-draw="k-aposvalor" data-source="kpis" data-field="valor_apos_fechamento" data-row="0">—</span></p>
+    </div>
+  </section>
+
+  <section class="dv-card" id="evolucao" data-embeddable>
+    <h2 class="dv-h">Evolução mensal</h2>
+    <p class="dv-note">Taxa do mês = valor devolvido ÷ faturado. Vermelho = acima da meta de 1,20%.</p>
+    <div class="dv-tablewrap">
+      <table class="dv-table" data-source="por_mes" data-row-key="mes">
+        <thead><tr><th data-field="mes">Mês</th><th class="n" data-field="valor_faturado">Faturado</th><th class="n" data-field="nfds">NFDs</th><th class="n" data-field="valor_devolvido">Valor devolvido</th><th class="n" data-field="taxa_valor">Taxa</th><th class="n" data-field="apos_fechamento">Após fechamento</th><th class="n" data-field="valor_apos_fechamento">Valor após fech.</th><th class="n" data-field="fechado_em">Fechado em</th><th class="n" data-field="valor_253">Motivo 253 (fora)</th></tr></thead>
+        <tbody data-draw="t-mes"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="dv-card dv-late" id="apos-fechamento" data-embeddable>
+    <h2 class="dv-h">Entradas após o fechamento</h2>
+    <p class="dv-note">NFDs lançadas depois que o mês foi fechado, quase sempre NF-e do cliente que voltou pela rota. Não alteram o número fechado.</p>
+    <div class="dv-tablewrap dv-tall">
+      <table class="dv-table" data-source="apos_lista" data-row-key="nunota">
+        <thead><tr><th data-field="mes">Mês</th><th data-field="nfd">NFD</th><th data-field="dt_neg">Data NFD</th><th data-field="dt_entrada">Entrou em</th><th class="n" data-field="dias_apos_fechamento">Dias após fech.</th><th data-field="cliente">Cliente</th><th data-field="motivo">Motivo</th><th class="n" data-field="valor">Valor</th></tr></thead>
+        <tbody data-draw="tb-apos"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="dv-grid">
+    <div class="dv-card" id="motivos" data-embeddable>
+      <h2 class="dv-h">Motivos de devolução</h2>
+      <p class="dv-note">Os 12 motivos que mais pesaram em valor no período.</p>
+      <div class="dv-bars" data-draw="b-motivo" data-source="motivos"></div>
+    </div>
+    <div class="dv-card" id="responsavel" data-embeddable>
+      <h2 class="dv-h">Responsável</h2>
+      <p class="dv-note">Quem responde pela devolução, conforme o motivo. Metas: Comercial até 0,75%, Logística até 0,45%.</p>
+      <div class="dv-tablewrap">
+        <table class="dv-table" data-source="responsaveis" data-row-key="responsavel">
+          <thead><tr><th data-field="responsavel">Responsável</th><th class="n" data-field="nfds">NFDs</th><th class="n" data-field="valor_devolvido">Valor devolvido</th><th class="n" data-field="taxa_valor">Taxa</th><th class="n" data-field="meta">Meta</th></tr></thead>
+          <tbody data-draw="t-resp"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section class="dv-card" id="pontos" data-embeddable>
+    <h2 class="dv-h">Ponto de apoio: faturado x devolvido</h2>
+    <p class="dv-note">Quanto cada PA entregou e quanto voltou. Vermelho = taxa acima de 1,20%.</p>
+    <div class="dv-tablewrap">
+      <table class="dv-table" data-source="pontos" data-row-key="ponto_apoio">
+        <thead><tr><th data-field="ponto_apoio">Ponto de apoio</th><th class="n" data-field="valor_faturado">Faturado</th><th class="n" data-field="notas_faturadas">Notas faturadas</th><th class="n" data-field="nfds">NFDs</th><th class="n" data-field="valor_devolvido">Devolvido</th><th class="n" data-field="taxa_valor">Taxa</th></tr></thead>
+        <tbody data-draw="tb-ponto"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="dv-grid">
+    <div class="dv-card" id="ocorrencias" data-embeddable>
+      <h2 class="dv-h">Ocorrências registradas</h2>
+      <p class="dv-note">Ocorrências lançadas pelas assistentes em cada mês e quantas ainda aguardam NFD.</p>
+      <div class="dv-tablewrap">
+        <table class="dv-table" data-source="ocorr_lista" data-row-key="mes">
+          <thead><tr><th data-field="mes">Mês</th><th class="n" data-field="ocorrencias">Ocorrências</th><th class="n" data-field="com_nfd">Com NFD</th><th class="n" data-field="sem_nfd">Sem NFD</th><th class="n" data-field="valor_venda_sem_nfd">Valor venda sem NFD</th><th class="n" data-field="totais">Totais</th><th class="n" data-field="parciais">Parciais</th></tr></thead>
+          <tbody data-draw="tb-ocorr"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section class="dv-card dv-late" id="pendencias" data-embeddable>
+    <h2 class="dv-h">Ocorrências sem NFD</h2>
+    <p class="dv-note">Ocorrências ainda sem NFD, das mais antigas para as mais novas. Vermelho = mais de 15 dias em aberto.</p>
+    <div class="dv-tablewrap dv-tall">
+      <table class="dv-table" data-source="pend_lista" data-row-key="nunota">
+        <thead><tr><th data-field="dt_registro">Registro</th><th class="n" data-field="dias_em_aberto">Dias</th><th data-field="nota_venda">Nota venda</th><th data-field="tipo_dev">Tipo</th><th data-field="motivo">Motivo</th><th data-field="responsavel">Responsável</th><th data-field="cliente">Cliente</th><th data-field="ponto_apoio">Ponto de apoio</th><th class="n" data-field="valor_venda">Valor venda</th></tr></thead>
+        <tbody data-draw="tb-pend"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="dv-grid">
+    <div class="dv-card" id="vendedores" data-embeddable>
+      <h2 class="dv-h">Vendedores com mais devoluções</h2>
+      <p class="dv-note">Os 15 vendedores com mais valor devolvido. "Comerciais" = NFDs com motivo de responsabilidade do Comercial.</p>
+      <div class="dv-tablewrap">
+        <table class="dv-table" data-source="vendedores" data-row-key="vendedor">
+          <thead><tr><th data-field="vendedor">Vendedor</th><th class="n" data-field="nfds">NFDs</th><th class="n" data-field="comerciais">Comerciais</th><th class="n" data-field="valor_devolvido">Valor devolvido</th></tr></thead>
+          <tbody data-draw="t-vend"></tbody>
+        </table>
+      </div>
+    </div>
+    <div class="dv-card" id="clientes" data-embeddable>
+      <h2 class="dv-h">Clientes com mais devoluções</h2>
+      <p class="dv-note">Os 15 clientes com mais valor devolvido e o motivo mais frequente de cada um.</p>
+      <div class="dv-tablewrap">
+        <table class="dv-table" data-source="clientes" data-row-key="cliente">
+          <thead><tr><th data-field="cliente">Cliente</th><th class="n" data-field="nfds">NFDs</th><th class="n" data-field="valor_devolvido">Valor devolvido</th><th data-field="motivo_principal">Motivo mais comum</th></tr></thead>
+          <tbody data-draw="t-cli"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section class="dv-grid">
+    <div class="dv-card" id="tipos" data-embeddable>
+      <h2 class="dv-h">Tipo de NFD</h2>
+      <p class="dv-note">Devolução total x parcial e NFD própria x emitida pelo cliente (terceiro).</p>
+      <div class="dv-bars" data-draw="b-tipo" data-source="tipos"></div>
+    </div>
+    <div class="dv-card" id="semanas" data-embeddable>
+      <h2 class="dv-h">Faturado x devolvido por semana da venda</h2>
+      <p class="dv-note">Para cada semana de faturamento, quanto já voltou em NFD. As últimas semanas ainda vão receber devoluções.</p>
+      <div class="dv-tablewrap">
+        <table class="dv-table" data-source="semanas" data-row-key="semana">
+          <thead><tr><th data-field="semana">Semana</th><th class="n" data-field="valor_faturado">Faturado</th><th class="n" data-field="notas_faturadas">Notas faturadas</th><th class="n" data-field="notas">Notas com devolução</th><th class="n" data-field="valor_devolvido">Devolvido</th><th class="n" data-field="taxa_valor">Taxa</th></tr></thead>
+          <tbody data-draw="tb-semana"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section class="dv-card" id="busca-nfd" data-embeddable>
+    <h2 class="dv-h">Consultar notas com devolução</h2>
+    <p class="dv-note">Para responder rápido a um vendedor ou cliente: busque pelo número da NFD ou da nota de venda, pelo vendedor ou pelo cliente.</p>
+    <div class="dv-busca">
+      <label>Nº da nota (NFD ou venda)<input id="f-nf" type="search" inputmode="numeric" placeholder="ex. 1086465"></label>
+      <label>Vendedor<select id="f-vend" data-draw="sel-vend" data-source="nfd_lista"></select></label>
+      <label>Cliente<input id="f-cli" type="search" placeholder="nome ou parte do nome"></label>
+      <button type="button" id="f-limpar">Limpar</button>
+    </div>
+    <p class="dv-cont" data-draw="t-busca-cont" data-source="nfd_busca">—</p>
+    <div class="dv-tablewrap dv-tall">
+      <table class="dv-table" data-source="nfd_busca" data-row-key="nunota">
+        <thead><tr><th data-field="dt_neg">Data NFD</th><th data-field="nfd">NFD</th><th data-field="nota_venda">Nota venda</th><th data-field="dt_venda">Data venda</th><th data-field="vendedor">Vendedor</th><th data-field="cliente">Cliente</th><th data-field="motivo">Motivo</th><th data-field="responsavel">Responsável</th><th data-field="ponto_apoio">Ponto de apoio</th><th class="n" data-field="valor">Valor NFD</th></tr></thead>
+        <tbody data-draw="tb-busca"></tbody>
+      </table>
+    </div>
+  </section>
+
+
+
+
+</div>
+
+<script>
+window.DV = (function () {
+  const L = d3.formatLocale({decimal: ',', thousands: '.', grouping: [3], currency: ['R$ ', '']});
+  const int = L.format(',d');
+  const pct2 = L.format('.2%');
+  // Valores a partir de R$ 1 milhão aparecem completos, com centavos
+  const brl = (v) => Math.abs(v) >= 1e6 ? L.format('$,.2f')(v) : L.format('$,.0f')(v);
+  const brlShort = (v) => Math.abs(v) >= 1e6 ? brl(v) : Math.abs(v) >= 1e3 ? 'R$ ' + L.format(',.1f')(v / 1e3) + ' mil' : brl(v);
+  const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+  const mesNome = (m) => m ? MESES[+m.slice(5, 7) - 1] + '/' + m.slice(2, 4) : '';
+  const data = (d) => d ? d.slice(8, 10) + '/' + d.slice(5, 7) : '';
+  const enc = (v) => encodeURIComponent(String(v));
+  return {int, pct2, brl, brlShort, mesNome, data, enc};
+})();
+</script>
+
+<script>
+(function () {
+  const lerSupabase = ({answer}) => {
+    const texto = typeof answer === 'string' ? answer : (answer && typeof answer.result === 'string' ? answer.result : JSON.stringify(answer));
+    const m = texto.match(/^<untrusted-data-[^>]+>\n([\s\S]*)\n<\/untrusted-data-/m);
+    if (!m) throw new Error(texto.slice(0, 400));
+    return JSON.parse(m[1]);
+  };
+  ['por_mes', 'por_motivo', 'top_vendedores', 'top_clientes', 'por_tipo', 'por_semana', 'apos_fechamento', 'por_ponto', 'ocorrencias_mes', 'pendencias', 'nfd_lista'].forEach((id) => {
+    dash.loader(id, {description: 'O Supabase devolve as linhas em JSON dentro de um texto; aqui só são extraídas.', fn: lerSupabase});
+  });
+
+  const METAS = {'Comercial': 0.0075, 'Logística': 0.0045};
+  const doMes = (rows) => { const mes = dash.params().mes || ''; return mes ? rows.filter((r) => r.mes === mes) : rows; };
+  const soma = (g, f) => Math.round(d3.sum(g, (r) => +r[f] || 0) * 100) / 100;
+
+  dash.calc('kpis', {
+    title: 'Indicadores do período',
+    description: 'Soma dos meses escolhidos; a taxa considera só os meses que têm faturamento.',
+    inputs: ['por_mes'],
+    fn: (por_mes) => {
+      const g = doMes(por_mes);
+      const comFat = g.filter((r) => r.valor_faturado != null);
+      const fat = d3.sum(comFat, (r) => +r.valor_faturado);
+      return [{
+        nfds: d3.sum(g, (r) => +r.nfds),
+        nfds_terceiro: d3.sum(g, (r) => +r.nfds_terceiro),
+        valor_devolvido: soma(g, 'valor_devolvido'),
+        valor_faturado: comFat.length ? Math.round(fat * 100) / 100 : null,
+        taxa_valor: fat ? soma(comFat, 'valor_devolvido') / fat : null,
+        notas_faturadas: d3.sum(comFat, (r) => +r.notas_faturadas),
+        apos_fechamento: d3.sum(g, (r) => +r.apos_fechamento),
+        valor_apos_fechamento: soma(g, 'valor_apos_fechamento')
+      }];
+    }
+  });
+
+  const resumir = (rows, chaveFn, base) => d3.rollups(rows, (g) => {
+      const fat = soma(g, 'valor_faturado'), dev = soma(g, 'valor_devolvido');
+      return {valor_faturado: fat || null, notas_faturadas: d3.sum(g, (r) => +r.notas_faturadas || 0), nfds: d3.sum(g, (r) => +r.nfds || 0), valor_devolvido: dev, taxa_valor: fat ? dev / fat : null};
+    }, chaveFn)
+    .map(([k, v]) => Object.assign(base(k), v))
+    .sort((a, b) => b.valor_devolvido - a.valor_devolvido || (b.valor_faturado || 0) - (a.valor_faturado || 0));
+  const agrupar = (rows, chave) => d3.rollups(rows, (g) => ({nfds: d3.sum(g, (r) => +r.nfds), valor_devolvido: soma(g, 'valor_devolvido')}), (r) => r[chave])
+    .map(([k, v]) => Object.assign({[chave]: k}, v))
+    .sort((a, b) => b.valor_devolvido - a.valor_devolvido || b.nfds - a.nfds);
+
+  dash.calc('motivos', {title: 'NFDs por motivo', description: 'Quantidade e valor por motivo no período escolhido.', inputs: ['por_motivo'],
+    fn: (por_motivo) => agrupar(doMes(por_motivo), 'motivo')});
+
+  dash.calc('responsaveis', {
+    title: 'NFDs por responsável', description: 'Responsável pela tabela de motivos do KPI; taxa sobre o faturado dos meses com faturamento.',
+    inputs: ['por_motivo', 'por_mes'],
+    fn: (por_motivo, por_mes) => {
+      const meses = new Map(doMes(por_mes).map((r) => [r.mes, r.valor_faturado]));
+      const fat = d3.sum([...meses.values()].filter((v) => v != null));
+      return d3.rollups(doMes(por_motivo), (g) => ({
+          nfds: d3.sum(g, (r) => +r.nfds),
+          valor_devolvido: soma(g, 'valor_devolvido'),
+          valor_com_fat: d3.sum(g.filter((r) => meses.get(r.mes) != null), (r) => +r.valor_devolvido)
+        }), (r) => r.responsavel)
+        .map(([responsavel, v]) => ({responsavel, nfds: v.nfds, valor_devolvido: v.valor_devolvido, taxa_valor: fat ? v.valor_com_fat / fat : null, meta: METAS[responsavel] ?? null}))
+        .sort((a, b) => b.valor_devolvido - a.valor_devolvido);
+    }
+  });
+
+  const top = (rows) => rows.filter((r) => r.mes === (dash.params().mes || 'todos'));
+  dash.calc('vendedores', {title: 'Top 15 vendedores', description: 'Os 15 vendedores com maior valor devolvido no período escolhido.', inputs: ['top_vendedores'],
+    fn: (top_vendedores) => top(top_vendedores).map((r) => ({vendedor: r.vendedor, nfds: r.nfds, comerciais: r.comerciais, valor_devolvido: r.valor_devolvido}))});
+  dash.calc('clientes', {title: 'Top 15 clientes', description: 'Os 15 clientes com maior valor devolvido no período escolhido.', inputs: ['top_clientes'],
+    fn: (top_clientes) => top(top_clientes).map((r) => ({cliente: r.cliente, nfds: r.nfds, valor_devolvido: r.valor_devolvido, motivo_principal: r.motivo_principal}))});
+
+  dash.calc('tipos', {title: 'NFDs por tipo', description: 'Tipo de operação da NFD no período escolhido.', inputs: ['por_tipo'],
+    fn: (por_tipo) => agrupar(doMes(por_tipo), 'tipo')});
+  dash.calc('semanas', {title: 'Faturado x devolvido por semana da venda', description: 'Semanas do período escolhido pela data da nota de venda, em ordem de data; devolvido = NFDs ligadas às notas da semana.', inputs: ['por_semana'],
+    fn: (por_semana) => doMes(por_semana).map((r) => Object.assign({}, r, {taxa_valor: r.valor_faturado ? r.valor_devolvido / r.valor_faturado : null}))
+      .sort((a, b) => a.semana < b.semana ? -1 : 1)});
+  dash.calc('pontos', {title: 'Ponto de apoio: faturado x devolvido', description: 'Faturado das notas de venda do RJ e NFDs (sem 253) por ponto de apoio, no período escolhido.', inputs: ['por_ponto'],
+    fn: (por_ponto) => resumir(doMes(por_ponto), (r) => r.ponto_apoio, (k) => ({ponto_apoio: k}))});
+  dash.calc('nfd_busca', {title: 'Notas com devolução (filtradas)', description: 'NFDs do período escolhido filtradas pelo número da nota, vendedor e cliente informados na busca.', inputs: ['nfd_lista'],
+    fn: (nfd_lista) => {
+      const pr = dash.params();
+      const nf = String(pr.nf || '').replace(/\D/g, ''), vend = pr.vendedor || '', cli = String(pr.cliente || '').trim().toUpperCase();
+      return doMes(nfd_lista).filter((r) => (!nf || String(r.nfd).includes(nf) || String(r.nota_venda || '').includes(nf))
+        && (!vend || r.vendedor === vend) && (!cli || String(r.cliente || '').toUpperCase().includes(cli)));
+    }});
+  dash.calc('ocorr_lista', {title: 'Ocorrências por mês de registro', description: 'Ocorrências lançadas nas notas de venda no período escolhido.', inputs: ['ocorrencias_mes'],
+    fn: (ocorrencias_mes) => doMes(ocorrencias_mes)});
+  dash.calc('pend_lista', {title: 'Ocorrências sem NFD', description: 'Ocorrências registradas no período escolhido que ainda não têm NFD.', inputs: ['pendencias'],
+    fn: (pendencias) => doMes(pendencias)});
+  dash.calc('apos_lista', {title: 'NFDs lançadas após o fechamento', description: 'Lista do período escolhido, mais recentes primeiro.', inputs: ['apos_fechamento'],
+    fn: (apos_fechamento) => doMes(apos_fechamento)});
+})();
+</script>
+
+<script>
+(function () {
+  dash.onData(() => {
+    const mes = dash.params().mes || '';
+    document.querySelectorAll('#evolucao').forEach((s) => { s.hidden = mes !== ''; });
+    const k = dash.data('kpis');
+    const semFat = k.status === 'ok' && k.data && k.data[0] && k.data[0].valor_faturado == null;
+    document.querySelectorAll('.dv-com-fat').forEach((s) => { s.hidden = semFat; });
+  });
+})();
+</script>
+
+<script>
+(function () {
+  const {int, pct2, brl, brlShort, mesNome, data, enc} = window.DV;
+
+  dash.draw('sel-mes', (sel) => {
+    const s = dash.data('por_mes');
+    const meses = s.status === 'ok' ? s.data.map((r) => r.mes) : [];
+    const todos = meses.length ? 'Todos (' + mesNome(meses[0]) + ' a ' + mesNome(meses[meses.length - 1]) + ')' : 'Todos os meses';
+    sel.replaceChildren(new Option(todos, ''), ...meses.slice().reverse().map((m) => new Option(mesNome(m), m)));
+    sel.value = dash.params().mes || '';
+    sel.onchange = () => dash.setParams({mes: sel.value});
+  });
+
+  dash.draw('t-periodo', (el) => {
+    const s = dash.data('por_mes');
+    const mes = dash.params().mes || '';
+    if (s.status !== 'ok' || !s.data.length) { el.textContent = '—'; return; }
+    el.textContent = mes ? mesNome(mes) : mesNome(s.data[0].mes) + ' a ' + mesNome(s.data[s.data.length - 1].mes);
+  });
+
+  const k = (name, field, fmt, vazio) => dash.draw(name, (el) => {
+    const s = dash.data('kpis');
+    if (s.status !== 'ok' || !s.data || !s.data[0]) { el.textContent = '—'; if (s.status !== 'loading') el.classList.remove('dash-skeleton'); return; }
+    const v = s.data[0][field];
+    el.textContent = v == null ? (vazio || '—') : fmt(v);
+    el.classList.remove('dash-skeleton');
+  });
+  k('k-fat', 'valor_faturado', brlShort, 'sem dados');
+  k('k-valor', 'valor_devolvido', brlShort);
+  k('k-taxa', 'taxa_valor', pct2, 'sem faturamento');
+  k('k-nfds', 'nfds', int);
+  k('k-notasfat', 'notas_faturadas', int);
+  k('k-terc', 'nfds_terceiro', int);
+  k('k-apos', 'apos_fechamento', int);
+  k('k-aposvalor', 'valor_apos_fechamento', brlShort);
+  k('t-nfds', 'nfds', int);
+  k('t-valor', 'valor_devolvido', brlShort);
+  k('t-taxa', 'taxa_valor', pct2);
+  k('t-aposn', 'apos_fechamento', int);
+  k('t-aposvalor', 'valor_apos_fechamento', brlShort);
+
+  function bars(name, source, chave, opts) {
+    opts = opts || {};
+    dash.draw(name, (el) => {
+      const s = dash.data(source);
+      el.replaceChildren();
+      if (s.status === 'error') { const p = document.createElement('p'); p.className = 'dv-err'; p.textContent = 'Não foi possível carregar este gráfico.'; el.append(p); return; }
+      if (s.status !== 'ok' || !s.data) { el.textContent = '—'; return; }
+      const rows = opts.limit ? s.data.slice(0, opts.limit) : s.data;
+      const max = d3.max(rows, (r) => r.valor_devolvido) || 1;
+      const un = opts.unidade || 'NFDs';
+      rows.forEach((r) => {
+        const row = document.createElement('div'); row.className = 'dv-bar';
+        const lab = document.createElement('div'); lab.className = 'dv-bar-label';
+        lab.textContent = opts.label ? opts.label(r[chave]) : r[chave]; lab.title = r[chave];
+        const track = document.createElement('div'); track.className = 'dv-bar-track';
+        const fill = document.createElement('div'); fill.className = 'dv-bar-fill';
+        fill.style.width = (100 * Math.max(0, r.valor_devolvido) / max) + '%';
+        track.append(fill);
+        const val = document.createElement('div'); val.className = 'dv-bar-val';
+        const v = document.createElement('b'); v.textContent = brlShort(r.valor_devolvido);
+        v.dataset.source = source; v.dataset.field = 'valor_devolvido'; v.dataset.where = chave + '=' + enc(r[chave]);
+        const sp = document.createElement('span'); sp.textContent = ' · ';
+        const n = document.createElement('span'); n.textContent = int(r.nfds) + ' ' + un;
+        n.dataset.source = source; n.dataset.field = 'nfds'; n.dataset.where = chave + '=' + enc(r[chave]);
+        val.append(v, sp, n);
+        row.append(lab, track, val);
+        el.append(row);
+      });
+    });
+  }
+  bars('b-motivo', 'motivos', 'motivo', {limit: 12});
+  bars('b-tipo', 'tipos', 'tipo');
+
+  function table(name, source, cols, vazio) {
+    dash.draw(name, (tb) => {
+      const s = dash.data(source);
+      tb.replaceChildren();
+      const linha = (texto, cls) => { const tr = document.createElement('tr'); const td = document.createElement('td'); td.colSpan = cols.length; td.className = cls; td.textContent = texto; tr.append(td); tb.append(tr); };
+      if (s.status === 'error') { linha('Não foi possível carregar esta tabela.', 'dv-err'); return; }
+      if (s.status !== 'ok' || !s.data) return;
+      if (!s.data.length && vazio) { linha(vazio, ''); return; }
+      s.data.forEach((r) => {
+        const tr = document.createElement('tr');
+        cols.forEach((c) => {
+          const td = document.createElement('td');
+          if (c.n) td.className = 'n';
+          const v = r[c.f];
+          td.textContent = c.fmt ? c.fmt(v, r) : (v == null ? '' : v);
+          if (c.bad && c.bad(r)) td.classList.add('dv-bad');
+          tr.append(td);
+        });
+        tb.append(tr);
+      });
+    });
+  }
+  const p2 = (v) => v == null ? '' : pct2(v);
+  table('t-mes', 'por_mes', [
+    {f: 'mes', fmt: mesNome}, {f: 'valor_faturado', n: 1, fmt: (v) => v == null ? 'sem dados' : brl(v)}, {f: 'nfds', n: 1, fmt: int},
+    {f: 'valor_devolvido', n: 1, fmt: brl}, {f: 'taxa_valor', n: 1, fmt: p2, bad: (r) => r.taxa_valor > 0.012},
+    {f: 'apos_fechamento', n: 1, fmt: int}, {f: 'valor_apos_fechamento', n: 1, fmt: brl}, {f: 'fechado_em', n: 1, fmt: (v) => v ? data(v) : 'aberto'},
+    {f: 'valor_253', n: 1, fmt: (v, r) => int(r.nfds_253) + ' · ' + brlShort(v)}
+  ]);
+  table('tb-apos', 'apos_lista', [
+    {f: 'mes', fmt: mesNome}, {f: 'nfd'}, {f: 'dt_neg', fmt: data}, {f: 'dt_entrada', fmt: data}, {f: 'dias_apos_fechamento', n: 1, fmt: int},
+    {f: 'cliente'}, {f: 'motivo'}, {f: 'valor', n: 1, fmt: brl}
+  ], 'Nenhuma NFD lançada depois do fechamento neste período.');
+  table('tb-ocorr', 'ocorr_lista', [{f: 'mes', fmt: mesNome}, {f: 'ocorrencias', n: 1, fmt: int}, {f: 'com_nfd', n: 1, fmt: int},
+    {f: 'sem_nfd', n: 1, fmt: int, bad: (r) => r.sem_nfd > 0}, {f: 'valor_venda_sem_nfd', n: 1, fmt: brl}, {f: 'totais', n: 1, fmt: int}, {f: 'parciais', n: 1, fmt: int}],
+    'Nenhuma ocorrência registrada neste período.');
+  table('tb-pend', 'pend_lista', [{f: 'dt_registro', fmt: data}, {f: 'dias_em_aberto', n: 1, fmt: int, bad: (r) => r.dias_em_aberto > 15}, {f: 'nota_venda'},
+    {f: 'tipo_dev'}, {f: 'motivo'}, {f: 'responsavel'}, {f: 'cliente'}, {f: 'ponto_apoio'}, {f: 'valor_venda', n: 1, fmt: brl}],
+    'Nenhuma ocorrência sem NFD neste período.');
+  table('tb-ponto', 'pontos', [{f: 'ponto_apoio'}, {f: 'valor_faturado', n: 1, fmt: (v) => v == null ? 'sem dados' : brl(v)}, {f: 'notas_faturadas', n: 1, fmt: int},
+    {f: 'nfds', n: 1, fmt: int}, {f: 'valor_devolvido', n: 1, fmt: brl}, {f: 'taxa_valor', n: 1, fmt: p2, bad: (r) => r.taxa_valor > 0.012}],
+    'Nenhum ponto de apoio neste período.');
+  table('tb-semana', 'semanas', [{f: 'semana', fmt: (v) => 'Semana de ' + data(v)}, {f: 'valor_faturado', n: 1, fmt: brl}, {f: 'notas_faturadas', n: 1, fmt: int},
+    {f: 'notas', n: 1, fmt: int}, {f: 'valor_devolvido', n: 1, fmt: brl}, {f: 'taxa_valor', n: 1, fmt: p2, bad: (r) => r.taxa_valor > 0.012}],
+    'Nenhuma semana neste período.');
+  table('tb-busca', 'nfd_busca', [{f: 'dt_neg', fmt: (v) => v ? data(v) + '/' + v.slice(2, 4) : ''}, {f: 'nfd'}, {f: 'nota_venda'}, {f: 'dt_venda', fmt: (v) => v ? data(v) + '/' + v.slice(2, 4) : ''},
+    {f: 'vendedor'}, {f: 'cliente'}, {f: 'motivo'}, {f: 'responsavel'}, {f: 'ponto_apoio'}, {f: 'valor', n: 1, fmt: brl}],
+    'Nenhuma nota encontrada com esses filtros.');
+  dash.draw('t-busca-cont', (el) => {
+    const s = dash.data('nfd_busca');
+    if (s.status !== 'ok' || !s.data) { el.textContent = '—'; return; }
+    el.textContent = int(s.data.length) + (s.data.length === 1 ? ' nota' : ' notas') + ' · ' + brl(d3.sum(s.data, (r) => +r.valor || 0));
+  });
+  dash.draw('sel-vend', (sel) => {
+    const s = dash.data('nfd_lista');
+    const nomes = s.status === 'ok' && s.data ? Array.from(new Set(s.data.map((r) => r.vendedor).filter(Boolean))).sort((a, b) => a.localeCompare(b, 'pt-BR')) : [];
+    sel.replaceChildren(new Option('Todos', ''), ...nomes.map((n) => new Option(n, n)));
+    sel.value = dash.params().vendedor || '';
+    sel.onchange = () => dash.setParams({vendedor: sel.value});
+  });
+  (function () {
+    const nf = document.getElementById('f-nf'), cli = document.getElementById('f-cli');
+    nf.value = dash.params().nf || ''; cli.value = dash.params().cliente || '';
+    let t;
+    const mudar = () => { clearTimeout(t); t = setTimeout(() => dash.setParams({nf: nf.value.trim(), cliente: cli.value.trim()}), 300); };
+    nf.addEventListener('input', mudar); cli.addEventListener('input', mudar);
+    document.getElementById('f-limpar').onclick = () => { nf.value = ''; cli.value = ''; dash.setParams({nf: '', cliente: '', vendedor: ''}); };
+  })();
+  table('t-resp', 'responsaveis', [{f: 'responsavel'}, {f: 'nfds', n: 1, fmt: int}, {f: 'valor_devolvido', n: 1, fmt: brl},
+    {f: 'taxa_valor', n: 1, fmt: p2, bad: (r) => r.meta != null && r.taxa_valor != null && r.taxa_valor > r.meta}, {f: 'meta', n: 1, fmt: (v) => v == null ? '' : 'até ' + pct2(v)}]);
+  table('t-vend', 'vendedores', [{f: 'vendedor'}, {f: 'nfds', n: 1, fmt: int}, {f: 'comerciais', n: 1, fmt: int}, {f: 'valor_devolvido', n: 1, fmt: brl}]);
+  table('t-cli', 'clientes', [{f: 'cliente'}, {f: 'nfds', n: 1, fmt: int}, {f: 'valor_devolvido', n: 1, fmt: brl}, {f: 'motivo_principal'}]);
+
+})();
+</script>
+
+</body>
+</html>
