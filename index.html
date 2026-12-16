@@ -314,7 +314,7 @@ body { margin: 0; background: var(--color-bg); -webkit-font-smoothing: antialias
     <p class="dv-cont" data-draw="t-busca-cont" data-source="nfd_busca">—</p>
     <div class="dv-tablewrap dv-tall">
       <table class="dv-table" data-source="nfd_busca" data-row-key="nunota">
-        <thead><tr><th data-field="dt_neg">Data NFD</th><th data-field="nfd">NFD</th><th data-field="nota_venda">Nota venda</th><th data-field="dt_venda">Data venda</th><th data-field="vendedor">Vendedor</th><th data-field="cliente">Cliente</th><th data-field="motivo">Motivo</th><th data-field="responsavel">Responsável</th><th data-field="ponto_apoio">Ponto de apoio</th><th class="n" data-field="valor">Valor NFD</th></tr></thead>
+        <thead><tr><th data-field="dt_venda">Data venda</th><th data-field="nota_venda">Nota venda</th><th data-field="dt_neg">Data NFD</th><th data-field="nfd">NFD</th><th data-field="vendedor">Vendedor</th><th data-field="cliente">Cliente</th><th data-field="motivo">Motivo</th><th data-field="responsavel">Responsável</th><th data-field="ponto_apoio">Ponto de apoio</th><th class="n" data-field="valor">Valor NFD</th></tr></thead>
         <tbody data-draw="tb-busca"></tbody>
       </table>
     </div>
@@ -568,7 +568,7 @@ window.DV = (function () {
   table('tb-semana', 'semanas', [{f: 'semana', fmt: (v) => 'Semana de ' + data(v)}, {f: 'valor_faturado', n: 1, fmt: brl}, {f: 'notas_faturadas', n: 1, fmt: int},
     {f: 'notas', n: 1, fmt: int}, {f: 'valor_devolvido', n: 1, fmt: brl}, {f: 'taxa_valor', n: 1, fmt: p2, bad: (r) => r.taxa_valor > 0.012}],
     'Nenhuma semana neste período.');
-  table('tb-busca', 'nfd_busca', [{f: 'dt_neg', fmt: (v) => v ? data(v) + '/' + v.slice(2, 4) : ''}, {f: 'nfd'}, {f: 'nota_venda'}, {f: 'dt_venda', fmt: (v) => v ? data(v) + '/' + v.slice(2, 4) : ''},
+  table('tb-busca', 'nfd_busca', [{f: 'dt_venda', fmt: (v) => v ? data(v) + '/' + v.slice(2, 4) : ''}, {f: 'nota_venda'}, {f: 'dt_neg', fmt: (v) => v ? data(v) + '/' + v.slice(2, 4) : ''}, {f: 'nfd'},
     {f: 'vendedor'}, {f: 'cliente'}, {f: 'motivo'}, {f: 'responsavel'}, {f: 'ponto_apoio'}, {f: 'valor', n: 1, fmt: brl2}],
     'Nenhuma nota encontrada com esses filtros.');
   dash.draw('t-busca-cont', (el) => {
