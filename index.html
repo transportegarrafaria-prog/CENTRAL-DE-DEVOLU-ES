@@ -337,7 +337,8 @@ window.DV = (function () {
   const mesNome = (m) => m ? MESES[+m.slice(5, 7) - 1] + '/' + m.slice(2, 4) : '';
   const data = (d) => d ? d.slice(8, 10) + '/' + d.slice(5, 7) : '';
   const enc = (v) => encodeURIComponent(String(v));
-  return {int, pct2, brl, brlShort, mesNome, data, enc};
+  const brl2 = L.format('$,.2f');
+  return {int, pct2, brl, brl2, brlShort, mesNome, data, enc};
 })();
 </script>
 
@@ -450,7 +451,7 @@ window.DV = (function () {
 
 <script>
 (function () {
-  const {int, pct2, brl, brlShort, mesNome, data, enc} = window.DV;
+  const {int, pct2, brl, brl2, brlShort, mesNome, data, enc} = window.DV;
 
   dash.draw('sel-mes', (sel) => {
     const s = dash.data('por_mes');
@@ -553,13 +554,13 @@ window.DV = (function () {
   ]);
   table('tb-apos', 'apos_lista', [
     {f: 'mes', fmt: mesNome}, {f: 'nfd'}, {f: 'dt_neg', fmt: data}, {f: 'dt_entrada', fmt: data}, {f: 'dias_apos_fechamento', n: 1, fmt: int},
-    {f: 'cliente'}, {f: 'motivo'}, {f: 'valor', n: 1, fmt: brl}
+    {f: 'cliente'}, {f: 'motivo'}, {f: 'valor', n: 1, fmt: brl2}
   ], 'Nenhuma NFD lançada depois do fechamento neste período.');
   table('tb-ocorr', 'ocorr_lista', [{f: 'mes', fmt: mesNome}, {f: 'ocorrencias', n: 1, fmt: int}, {f: 'com_nfd', n: 1, fmt: int},
     {f: 'sem_nfd', n: 1, fmt: int, bad: (r) => r.sem_nfd > 0}, {f: 'valor_venda_sem_nfd', n: 1, fmt: brl}, {f: 'totais', n: 1, fmt: int}, {f: 'parciais', n: 1, fmt: int}],
     'Nenhuma ocorrência registrada neste período.');
   table('tb-pend', 'pend_lista', [{f: 'dt_registro', fmt: data}, {f: 'dias_em_aberto', n: 1, fmt: int, bad: (r) => r.dias_em_aberto > 15}, {f: 'nota_venda'},
-    {f: 'tipo_dev'}, {f: 'motivo'}, {f: 'responsavel'}, {f: 'cliente'}, {f: 'ponto_apoio'}, {f: 'valor_venda', n: 1, fmt: brl}],
+    {f: 'tipo_dev'}, {f: 'motivo'}, {f: 'responsavel'}, {f: 'cliente'}, {f: 'ponto_apoio'}, {f: 'valor_venda', n: 1, fmt: brl2}],
     'Nenhuma ocorrência sem NFD neste período.');
   table('tb-ponto', 'pontos', [{f: 'ponto_apoio'}, {f: 'valor_faturado', n: 1, fmt: (v) => v == null ? 'sem dados' : brl(v)}, {f: 'notas_faturadas', n: 1, fmt: int},
     {f: 'nfds', n: 1, fmt: int}, {f: 'valor_devolvido', n: 1, fmt: brl}, {f: 'taxa_valor', n: 1, fmt: p2, bad: (r) => r.taxa_valor > 0.012}],
@@ -568,18 +569,26 @@ window.DV = (function () {
     {f: 'notas', n: 1, fmt: int}, {f: 'valor_devolvido', n: 1, fmt: brl}, {f: 'taxa_valor', n: 1, fmt: p2, bad: (r) => r.taxa_valor > 0.012}],
     'Nenhuma semana neste período.');
   table('tb-busca', 'nfd_busca', [{f: 'dt_neg', fmt: (v) => v ? data(v) + '/' + v.slice(2, 4) : ''}, {f: 'nfd'}, {f: 'nota_venda'}, {f: 'dt_venda', fmt: (v) => v ? data(v) + '/' + v.slice(2, 4) : ''},
-    {f: 'vendedor'}, {f: 'cliente'}, {f: 'motivo'}, {f: 'responsavel'}, {f: 'ponto_apoio'}, {f: 'valor', n: 1, fmt: brl}],
+    {f: 'vendedor'}, {f: 'cliente'}, {f: 'motivo'}, {f: 'responsavel'}, {f: 'ponto_apoio'}, {f: 'valor', n: 1, fmt: brl2}],
     'Nenhuma nota encontrada com esses filtros.');
   dash.draw('t-busca-cont', (el) => {
     const s = dash.data('nfd_busca');
     if (s.status !== 'ok' || !s.data) { el.textContent = '—'; return; }
-    el.textContent = int(s.data.length) + (s.data.length === 1 ? ' nota' : ' notas') + ' · ' + brl(d3.sum(s.data, (r) => +r.valor || 0));
+    el.textContent = int(s.data.length) + (s.data.length === 1 ? ' nota' : ' notas') + ' · ' + brl2(d3.sum(s.data, (r) => +r.valor || 0));
   });
   dash.draw('sel-vend', (sel) => {
     const s = dash.data('nfd_lista');
-    const nomes = s.status === 'ok' && s.data ? Array.from(new Set(s.data.map((r) => r.vendedor).filter(Boolean))).sort((a, b) => a.localeCompare(b, 'pt-BR')) : [];
-    sel.replaceChildren(new Option('Todos', ''), ...nomes.map((n) => new Option(n, n)));
-    sel.value = dash.params().vendedor || '';
+    // Só vendedores que têm NFD no mês escolhido e nos outros filtros da busca (nº da nota e cliente)
+    const pr = dash.params(), mes = pr.mes || '';
+    const nf = String(pr.nf || '').replace(/\D/g, ''), cli = String(pr.cliente || '').trim().toUpperCase();
+    const base = s.status === 'ok' && s.data ? s.data.filter((r) => (!mes || r.mes === mes)
+      && (!nf || String(r.nfd).includes(nf) || String(r.nota_venda || '').includes(nf))
+      && (!cli || String(r.cliente || '').toUpperCase().includes(cli))) : [];
+    const cont = d3.rollups(base.filter((r) => r.vendedor), (g) => g.length, (r) => r.vendedor).sort((a, b) => a[0].localeCompare(b[0], 'pt-BR'));
+    sel.replaceChildren(new Option('Todos', ''), ...cont.map(([n, q]) => new Option(n + ' (' + q + ')', n)));
+    const atual = pr.vendedor || '';
+    if (atual && !cont.some(([n]) => n === atual)) sel.append(new Option(atual + ' (0)', atual));
+    sel.value = atual;
     sel.onchange = () => dash.setParams({vendedor: sel.value});
   });
   (function () {
