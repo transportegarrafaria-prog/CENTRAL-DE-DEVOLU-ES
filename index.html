@@ -571,7 +571,7 @@ window.DV = (function () {
   ], 'Nenhuma NFD lançada depois do fechamento neste período.');
   table('tb-alt', 'alt_lista', [
     {f: 'mes', fmt: mesNome}, {f: 'nfd'}, {f: 'alterado_em', fmt: (v) => v ? data(v.slice(0, 10)) + ' ' + v.slice(11) : ''}, {f: 'usuario'},
-    {f: 'fora_prazo', fmt: (v, r) => v ? 'Fora do prazo (' + data(r.prazo) + ')' : 'No prazo', bad: (r) => r.fora_prazo},
+    {f: 'fora_prazo', fmt: (v, r) => v ? 'Fora do prazo (era até ' + data(r.prazo) + ')' : 'No prazo (até ' + data(r.prazo) + ')', bad: (r) => r.fora_prazo},
     {f: 'o_que_mudou'}, {f: 'de_para'}, {f: 'cliente'}, {f: 'valor', n: 1, fmt: brl2}
   ], 'Nenhuma alteração registrada neste período.');
   table('tb-ocorr', 'ocorr_lista', [{f: 'mes', fmt: mesNome}, {f: 'ocorrencias', n: 1, fmt: int}, {f: 'com_nfd', n: 1, fmt: int},
