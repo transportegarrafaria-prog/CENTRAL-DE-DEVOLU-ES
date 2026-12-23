@@ -267,6 +267,11 @@ body { margin: 0; background: var(--color-bg); -webkit-font-smoothing: antialias
   <section class="dv-card dv-late" id="pendencias" data-embeddable>
     <h2 class="dv-h">Ocorrências sem NFD</h2>
     <p class="dv-note">Ocorrências ainda sem NFD, das mais antigas para as mais novas. Vermelho = mais de 15 dias em aberto.</p>
+    <div class="dv-busca">
+      <label>Nº da nota de venda<input id="p-nf" type="search" inputmode="numeric" placeholder="ex. 1134388"></label>
+      <label>Cliente<input id="p-cli" type="search" placeholder="nome ou parte do nome"></label>
+      <button type="button" id="p-limpar">Limpar</button>
+    </div>
     <p class="dv-total" data-draw="t-pend-total" data-source="pend_lista">—</p>
     <div class="dv-tablewrap dv-tall">
       <table class="dv-table" data-source="pend_lista" data-row-key="nunota">
@@ -446,7 +451,11 @@ window.DV = (function () {
   dash.calc('ocorr_lista', {title: 'Ocorrências por mês de registro', description: 'Ocorrências lançadas nas notas de venda no período escolhido.', inputs: ['ocorrencias_mes'],
     fn: (ocorrencias_mes) => doMes(ocorrencias_mes)});
   dash.calc('pend_lista', {title: 'Ocorrências sem NFD', description: 'Ocorrências registradas no período escolhido que ainda não têm NFD.', inputs: ['pendencias'],
-    fn: (pendencias) => doMes(pendencias)});
+    fn: (pendencias) => {
+      const p = dash.params();
+      const nf = String(p.pnf || '').replace(/\D/g, ''), cli = String(p.pcli || '').trim().toUpperCase();
+      return doMes(pendencias).filter((r) => (!nf || String(r.nota_venda).includes(nf)) && (!cli || String(r.cliente || '').toUpperCase().includes(cli)));
+    }});
   dash.calc('apos_lista', {title: 'NFDs lançadas após o fechamento', description: 'Lista do período escolhido, mais recentes primeiro.', inputs: ['apos_fechamento'],
     fn: (apos_fechamento) => doMes(apos_fechamento)});
   dash.calc('alt_lista', {title: 'Alterações nas NFDs', description: 'Mudanças registradas no período escolhido, mais recentes primeiro.', inputs: ['alteracoes'],
@@ -582,7 +591,7 @@ window.DV = (function () {
     'Nenhuma ocorrência registrada neste período.');
   table('tb-pend', 'pend_lista', [{f: 'dt_registro', fmt: data}, {f: 'dias_em_aberto', n: 1, fmt: int, bad: (r) => r.dias_em_aberto > 15}, {f: 'nota_venda'},
     {f: 'tipo_dev'}, {f: 'motivo'}, {f: 'responsavel'}, {f: 'cliente'}, {f: 'ponto_apoio'}, {f: 'valor_venda', n: 1, fmt: brl2}],
-    'Nenhuma ocorrência sem NFD neste período.');
+    'Nenhuma ocorrência sem NFD com esses filtros.');
   dash.draw('t-pend-total', (el) => {
     const s = dash.data('pend_lista');
     if (s.status !== 'ok' || !s.data) { el.textContent = '—'; return; }
@@ -628,6 +637,14 @@ window.DV = (function () {
     const mudar = () => { clearTimeout(t); t = setTimeout(() => dash.setParams({nf: nf.value.trim(), cliente: cli.value.trim()}), 300); };
     nf.addEventListener('input', mudar); cli.addEventListener('input', mudar);
     document.getElementById('f-limpar').onclick = () => { nf.value = ''; cli.value = ''; dash.setParams({nf: '', cliente: '', vendedor: ''}); };
+  })();
+  (function () {
+    const nf = document.getElementById('p-nf'), cli = document.getElementById('p-cli');
+    nf.value = dash.params().pnf || ''; cli.value = dash.params().pcli || '';
+    let t;
+    const mudar = () => { clearTimeout(t); t = setTimeout(() => dash.setParams({pnf: nf.value.trim(), pcli: cli.value.trim()}), 300); };
+    nf.addEventListener('input', mudar); cli.addEventListener('input', mudar);
+    document.getElementById('p-limpar').onclick = () => { nf.value = ''; cli.value = ''; dash.setParams({pnf: '', pcli: ''}); };
   })();
   table('t-resp', 'responsaveis', [{f: 'responsavel'}, {f: 'nfds', n: 1, fmt: int}, {f: 'valor_devolvido', n: 1, fmt: brl},
     {f: 'taxa_valor', n: 1, fmt: p2, bad: (r) => r.meta != null && r.taxa_valor != null && r.taxa_valor > r.meta}, {f: 'meta', n: 1, fmt: (v) => v == null ? '' : 'até ' + pct2(v)}]);
