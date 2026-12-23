@@ -138,6 +138,9 @@ body { margin: 0; background: var(--color-bg); -webkit-font-smoothing: antialias
 .dv-busca label { display: flex; flex-direction: column; gap: 4px; font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
 .dv-busca input, .dv-busca select { min-width: 180px; padding: 6px 8px; border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); background: var(--color-panel); color: var(--color-fg); font: inherit; font-size: var(--cds-font-size-body); }
 .dv-busca button { padding: 6px 12px; border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); background: transparent; color: var(--color-fg); cursor: pointer; font: inherit; }
+.dv-total { display: flex; flex-wrap: wrap; gap: var(--cds-gap-xs) var(--cds-gap-lg, 24px); margin: 0 0 var(--cds-gap-md); color: var(--color-fg-muted); font-size: var(--cds-font-size-body); }
+.dv-total b { color: var(--color-fg); font-weight: var(--cds-font-weight-medium); font-size: var(--cds-font-size-heading); font-variant-numeric: tabular-nums; }
+.dv-total .dv-bad b { color: inherit; }
 .dv-cont { color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); margin: 0 0 var(--cds-gap-sm); }
 .dv-foot summary { cursor: pointer; color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); }
 .dv-foot ul { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
@@ -264,6 +267,7 @@ body { margin: 0; background: var(--color-bg); -webkit-font-smoothing: antialias
   <section class="dv-card dv-late" id="pendencias" data-embeddable>
     <h2 class="dv-h">Ocorrências sem NFD</h2>
     <p class="dv-note">Ocorrências ainda sem NFD, das mais antigas para as mais novas. Vermelho = mais de 15 dias em aberto.</p>
+    <p class="dv-total" data-draw="t-pend-total" data-source="pend_lista">—</p>
     <div class="dv-tablewrap dv-tall">
       <table class="dv-table" data-source="pend_lista" data-row-key="nunota">
         <thead><tr><th data-field="dt_registro">Registro</th><th class="n" data-field="dias_em_aberto">Dias</th><th data-field="nota_venda">Nota venda</th><th data-field="tipo_dev">Tipo</th><th data-field="motivo">Motivo</th><th data-field="responsavel">Responsável</th><th data-field="cliente">Cliente</th><th data-field="ponto_apoio">Ponto de apoio</th><th class="n" data-field="valor_venda">Valor venda</th></tr></thead>
@@ -579,6 +583,15 @@ window.DV = (function () {
   table('tb-pend', 'pend_lista', [{f: 'dt_registro', fmt: data}, {f: 'dias_em_aberto', n: 1, fmt: int, bad: (r) => r.dias_em_aberto > 15}, {f: 'nota_venda'},
     {f: 'tipo_dev'}, {f: 'motivo'}, {f: 'responsavel'}, {f: 'cliente'}, {f: 'ponto_apoio'}, {f: 'valor_venda', n: 1, fmt: brl2}],
     'Nenhuma ocorrência sem NFD neste período.');
+  dash.draw('t-pend-total', (el) => {
+    const s = dash.data('pend_lista');
+    if (s.status !== 'ok' || !s.data) { el.textContent = '—'; return; }
+    const item = (valor, texto, cls) => { const sp = document.createElement('span'); if (cls) sp.className = cls; const b = document.createElement('b'); b.textContent = valor; sp.append(b, ' ' + texto); return sp; };
+    const n = s.data.length, atrasadas = s.data.filter((r) => r.dias_em_aberto > 15).length;
+    el.replaceChildren(item(int(n), n === 1 ? 'nota sem NFD' : 'notas sem NFD'),
+      item(brl2(d3.sum(s.data, (r) => +r.valor_venda || 0)), 'em valor de venda'),
+      item(int(atrasadas), 'há mais de 15 dias', atrasadas ? 'dv-bad' : ''));
+  });
   table('tb-ponto', 'pontos', [{f: 'ponto_apoio'}, {f: 'valor_faturado', n: 1, fmt: (v) => v == null ? 'sem dados' : brl(v)}, {f: 'notas_faturadas', n: 1, fmt: int},
     {f: 'nfds', n: 1, fmt: int}, {f: 'valor_devolvido', n: 1, fmt: brl}, {f: 'taxa_valor', n: 1, fmt: p2, bad: (r) => r.taxa_valor > 0.012}],
     'Nenhum ponto de apoio neste período.');
